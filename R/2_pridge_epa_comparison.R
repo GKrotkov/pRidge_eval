@@ -13,8 +13,8 @@ source("R/utils.R")
 
 # Configuration
 data_dir <- "data/raw/"
-score_type <- "no_foul_score"   # "score" for penalized scores
-stopifnot(score_type %in% c("score", "no_foul_score"))
+response_name <- "unpenalized"   # "score" for official (penalized) scores
+stopifnot(response_name %in% c("unpenalized", "score"))
 
 # Given a vector of coefs and a response, compute the prediction error
 coef_error <- function(coefs, design_row, response){
@@ -97,7 +97,7 @@ get_epa_coefs <- function(epa_progression, event_key, i) {
 }
 
 # Main comparison function w/pre-loaded event data
-pridge_epa_comparison <- function(event_key, event_data_entry, score_type){
+pridge_epa_comparison <- function(event_key, event_data_entry, response_name){
     # Extract required data from cached structure
     matches <- event_data_entry$matches
     team_matches <- event_data_entry$team_matches
@@ -116,7 +116,7 @@ pridge_epa_comparison <- function(event_key, event_data_entry, score_type){
     epa_progression <- get_epa_progression(team_matches, event_key)
 
     full_design <- as.matrix(lineup_design_matrix(matches))
-    full_response <- stacked_response(matches, score_type)
+    full_response <- scoutR:::pridge_response(matches, response_name)
 
     priors <- get_priors(epa_progression, team_list)
 
@@ -190,21 +190,6 @@ pridge_epa_comparison <- function(event_key, event_data_entry, score_type){
     return(scoutR:::round_numerics(result))
 }
 
-#' Load year data from file
-#' @param year Integer year
-#' @return year_data list or NULL if file doesn't exist
-load_year_data <- function(year) {
-    filename <- file.path(data_dir, paste0("year_", year, ".rda"))
-
-    if (!file.exists(filename)) {
-        stop("No data file found for year ", year,
-             ". Run pull_data.R first.")
-    }
-
-    load(filename)  # Loads 'year_data' object
-    return(year_data)
-}
-
 ##############
 #### Data ####
 ##############
@@ -218,37 +203,10 @@ cat("Loading cached data from:", data_dir, "\n")
 cat("Years to process:", paste(years, collapse = ", "), "\n")
 cat("=====================================\n\n")
 
-# Load all year data
-all_year_data <- list()
-for (year in years) {
-    cat("Loading data for year", year, "...")
-    year_data <- load_year_data(year)
-    all_year_data[[as.character(year)]] <- year_data
-    cat(" Done\n")
-}
-
-# Build event_keys list and event_data lookup
-event_keys <- c()
-event_data_lookup <- list()
-
-for (year in years) {
-    year_data <- all_year_data[[as.character(year)]]
-    year_event_keys <- names(year_data$event_data)
-    event_keys <- c(event_keys, year_event_keys)
-
-    # Add to lookup
-    for (key in year_event_keys) {
-        entry <- year_data$event_data[[key]]
-        entry$matches <- add_no_foul_scores(entry$matches)
-        event_data_lookup[[key]] <- entry
-    }
-}
-
-# Build qualifier_events metadata for final output
-qualifier_events <- lapply(years, function(year) {
-    all_year_data[[as.character(year)]]$events_metadata
-}) |>
-    bind_rows()
+events <- load_events(years, data_dir)
+event_keys <- events$event_keys
+event_data_lookup <- events$event_data_lookup
+qualifier_events <- events$qualifier_events
 
 cat("\nTotal events to process:", length(event_keys), "\n")
 cat("Starting analysis...\n\n")
@@ -271,7 +229,7 @@ results_list <- foreach(
     tryCatch(
         {
             event_data_entry <- event_data_lookup[[key]]
-            pridge_epa_comparison(key, event_data_entry, score_type)
+            pridge_epa_comparison(key, event_data_entry, response_name)
         },
         error = function(e){
             data.frame(pridge_mse = NA, epa_mse = NA, pct_imp = NA,
@@ -298,12 +256,12 @@ result <- results_list |>
     select(key, year, week, pct_imp, pridge_mse, epa_mse, everything())
 
 # Save results
-output_file <- results_path("epa", score_type, years)
+output_file <- results_path("epa", response_name, years)
 if (!dir.exists(dirname(output_file))) {
     dir.create(dirname(output_file), recursive = TRUE)
 }
 
-save(result, execution_time, n_cores, score_type, file = output_file)
+save(result, execution_time, n_cores, response_name, file = output_file)
 
 cat("\n=====================================\n")
 cat("COMPLETE\n")

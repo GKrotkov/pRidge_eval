@@ -7,15 +7,15 @@ rm(list = ls())
 source("R/utils.R")
 
 # Configuration
-score_type <- "no_foul_score"   # "score" for penalized scores
-stopifnot(score_type %in% c("score", "no_foul_score"))
-score_label <- if (score_type == "score") "official score" else "no-foul score"
+response_name <- "unpenalized"   # "score" for official (penalized) scores
+stopifnot(response_name %in% c("unpenalized", "score"))
+score_label <- if (response_name == "score") "official score" else "unpenalized score"
 
 #######################
 #### pRidge vs OPR ####
 #######################
 
-load(results_path("opr", score_type, 2016:2026))
+load(results_path("opr", response_name, 2016:2026))
 
 result <- result |>
     filter(year >= 2016)
@@ -32,7 +32,7 @@ ggplot(result, aes(x = as.character(year), y = (pct_imp / 100))) +
          subtitle = paste0("By cross-validated MSE per event (", score_label, ")"),
          x = "Year", y = "% Improvement")
 
-ggsave(paste0("output/pridge_vs_opr_byyear_", score_type, ".png"),
+ggsave(paste0("output/pridge_vs_opr_byyear_", response_name, ".png"),
        width = 6, height = 6, units = "in")
 
 ggplot(result, aes(x = as.character(week + 1), y = (pct_imp / 100))) +
@@ -47,14 +47,14 @@ ggplot(result, aes(x = as.character(week + 1), y = (pct_imp / 100))) +
          subtitle = paste0("By cross-validated MSE per event (", score_label, ")"),
          x = "Week", y = "% Improvement")
 
-ggsave(paste0("output/pridge_vs_opr_byweek_", score_type, ".png"),
+ggsave(paste0("output/pridge_vs_opr_byweek_", response_name, ".png"),
        width = 6, height = 6, units = "in")
 
 #######################
 #### pRidge vs EPA ####
 #######################
 
-load(results_path("epa", score_type, 2016:2026))
+load(results_path("epa", response_name, 2016:2026))
 
 result <- result |>
     filter(year >= 2016)
@@ -73,7 +73,7 @@ ggplot(result, aes(x = as.character(year), y = (pct_imp / 100))) +
                            score_label, ")"),
          x = "Year", y = "% Improvement")
 
-ggsave(paste0("output/pridge_vs_epa_byyear_", score_type, ".png"),
+ggsave(paste0("output/pridge_vs_epa_byyear_", response_name, ".png"),
        width = 6, height = 6, units = "in")
 
 ggplot(result, aes(x = as.character(week + 1), y = (pct_imp / 100))) +
@@ -90,14 +90,14 @@ ggplot(result, aes(x = as.character(week + 1), y = (pct_imp / 100))) +
                            score_label, ")"),
          x = "Week", y = "% Improvement")
 
-ggsave(paste0("output/pridge_vs_epa_byweek_", score_type, ".png"),
+ggsave(paste0("output/pridge_vs_epa_byweek_", response_name, ".png"),
        width = 6, height = 6, units = "in")
 
 #########################
 #### pRidge accuracy ####
 #########################
 
-load(results_path("opr", score_type, 2016:2026))
+load(results_path("opr", response_name, 2016:2026))
 
 opr_acc <- result |>
     group_by(year) |>
@@ -108,7 +108,7 @@ opr_acc <- result |>
     ) |>
     scoutR:::round_numerics(digits = 4)
 
-load(results_path("epa", score_type, 2016:2026))
+load(results_path("epa", response_name, 2016:2026))
 
 stitch <- result |>
     group_by(year) |>

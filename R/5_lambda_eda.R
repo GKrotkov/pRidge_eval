@@ -4,16 +4,16 @@ library(tidyverse)
 source("R/utils.R")
 
 # Configuration
-score_type <- "no_foul_score"   # "score" for penalized scores
-stopifnot(score_type %in% c("score", "no_foul_score"))
+response_name <- "unpenalized"   # "score" for official (penalized) scores
+stopifnot(response_name %in% c("unpenalized", "score"))
 
-load(results_path("opr", score_type, 2016:2026))
+load(results_path("opr", response_name, 2016:2026))
 vsopr <- result |>
     select(key, year, week, pct_imp_opr = pct_imp, pridge_mse_opr = pridge_mse,
            lambda_opt_opr = lambda_opt, opr_mse) |>
     scoutR:::round_numerics()
 
-load(results_path("epa", score_type, 2016:2026))
+load(results_path("epa", response_name, 2016:2026))
 vsepa <- result |>
     select(key, year, week, pct_imp_epa = pct_imp, pridge_mse_epa = pridge_mse,
            epa_mse, lambda_mean_epa = lambda_mean,

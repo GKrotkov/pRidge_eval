@@ -9,9 +9,12 @@ library(scoutR)
 library(tidyverse)
 library(parallel)
 library(doParallel)
+source("R/utils.R")
 
 # Configuration
 data_dir <- "data/raw/"
+response_name <- "unpenalized"   # "score" for official (penalized) scores
+stopifnot(response_name %in% c("unpenalized", "score"))
 
 # Given a vector of coefs and a response, compute the prediction error
 coef_error <- function(coefs, design_row, response){
@@ -139,7 +142,7 @@ summarize_results <- function(result, lambdas){
 }
 
 # Main comparison function - now uses pre-loaded event data
-next_match_pred <- function(event_key, event_data_entry){
+next_match_pred <- function(event_key, event_data_entry, response_name){
     # Extract required data from cached structure
     matches <- event_data_entry$matches
     team_matches <- event_data_entry$team_matches
@@ -155,7 +158,7 @@ next_match_pred <- function(event_key, event_data_entry){
     epa_progression <- get_epa_progression(team_matches, event_key)
 
     full_design <- as.matrix(lineup_design_matrix(matches))
-    full_response <- c(matches$blue_score, matches$red_score)
+    full_response <- scoutR:::pridge_response(matches, response_name)
 
     priors <- get_priors(epa_progression, team_list)
 
@@ -211,21 +214,6 @@ next_match_pred <- function(event_key, event_data_entry){
     return(summarize_results(result, lambdas))
 }
 
-#' Load year data from file
-#' @param year Integer year
-#' @return year_data list or NULL if file doesn't exist
-load_year_data <- function(year) {
-    filename <- file.path(data_dir, paste0("year_", year, ".rda"))
-
-    if (!file.exists(filename)) {
-        stop("No data file found for year ", year,
-             ". Run pull_data.R first.")
-    }
-
-    load(filename)  # Loads 'year_data' object
-    return(year_data)
-}
-
 ##############
 #### Data ####
 ##############
@@ -239,35 +227,10 @@ cat("Loading cached data from:", data_dir, "\n")
 cat("Years to process:", paste(years, collapse = ", "), "\n")
 cat("=============================================\n")
 
-# Load all year data
-all_year_data <- list()
-for (year in years) {
-    cat("Loading data for year", year, "...")
-    year_data <- load_year_data(year)
-    all_year_data[[as.character(year)]] <- year_data
-    cat(" Done\n")
-}
-
-# Build event_keys list and event_data lookup
-event_keys <- c()
-event_data_lookup <- list()
-
-for (year in years) {
-    year_data <- all_year_data[[as.character(year)]]
-    year_event_keys <- names(year_data$event_data)
-    event_keys <- c(event_keys, year_event_keys)
-
-    # Add to lookup
-    for (key in year_event_keys) {
-        event_data_lookup[[key]] <- year_data$event_data[[key]]
-    }
-}
-
-# Build qualifier_events metadata for final output
-qualifier_events <- lapply(years, function(year) {
-    all_year_data[[as.character(year)]]$events_metadata
-}) |>
-    bind_rows()
+events <- load_events(years, data_dir)
+event_keys <- events$event_keys
+event_data_lookup <- events$event_data_lookup
+qualifier_events <- events$qualifier_events
 
 cat("\nTotal events to process:", length(event_keys), "\n")
 cat("Starting analysis...\n\n")
@@ -290,7 +253,7 @@ results_list <- foreach(
     tryCatch(
         {
             event_data_entry <- event_data_lookup[[key]]
-            next_match_pred(key, event_data_entry)
+            next_match_pred(key, event_data_entry, response_name)
         },
         error = function(e){
             blank_result()
@@ -327,8 +290,8 @@ if (!dir.exists(output_dir)) {
     dir.create(output_dir, recursive = TRUE)
 }
 
-save(result, execution_time, n_cores,
-     file = paste0(output_dir, "pct_imp_",
+save(result, execution_time, n_cores, response_name,
+     file = paste0(output_dir, "pct_imp_", response_name, "_",
                    years[1], "_to_", tail(years, 1), ".rda"))
 
 cat("\n=====================================\n")

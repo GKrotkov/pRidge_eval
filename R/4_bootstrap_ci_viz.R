@@ -6,12 +6,12 @@ library(gt)
 library(forestplot)
 
 # Configuration
-score_type <- "no_foul_score"   # "score" for penalized scores
-stopifnot(score_type %in% c("score", "no_foul_score"))
-score_label <- if (score_type == "score") "official score" else "no-foul score"
+response_name <- "unpenalized"   # "score" for official (penalized) scores
+stopifnot(response_name %in% c("unpenalized", "score"))
+score_label <- if (response_name == "score") "official score" else "unpenalized score"
 
 blair_red <- "#a7000a"
-load(paste0("data/bootstrap_results_", score_type, ".rda"))
+load(paste0("data/bootstrap_results_", response_name, ".rda"))
 
 ###############
 #### Table ####
@@ -46,7 +46,7 @@ bounds_gt <- gt(bounds_tbl) |>
         locations = list(cells_column_labels())
     )
 
-gtsave(bounds_gt, paste0("output/bootstrap_cis_", score_type, ".png"))
+gtsave(bounds_gt, paste0("output/bootstrap_cis_", response_name, ".png"))
 
 #####################
 #### Forest Plot ####

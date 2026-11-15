@@ -12,8 +12,8 @@ source("R/utils.R")
 
 # Configuration
 data_dir <- "data/raw/"
-score_type <- "no_foul_score"   # "score" for penalized scores
-stopifnot(score_type %in% c("score", "no_foul_score"))
+response_name <- "unpenalized"   # "score" for official (penalized) scores
+stopifnot(response_name %in% c("unpenalized", "score"))
 
 # given a numeric vector of coefficients, compute the mse on the test set
 coefs_mse <- function(design, response, coefs){
@@ -40,16 +40,18 @@ get_priors <- function(team_events_data){
 }
 
 # compute CV error metrics for a given fold
-cv_fold <- function(fold, fold_ids, matches, priors, score_type){
-    test  <- matches[fold_ids == fold, ]
+cv_fold <- function(fold, fold_ids, matches, priors, response_name){
     train <- matches[fold_ids != fold, ]
-    response_train <- stacked_response(train, score_type)
-    response_test  <- stacked_response(test,  score_type)
+    # design and response are stacked blue then red, so repeat the fold mask
+    in_test <- rep(fold_ids == fold, 2)
     design <- as.matrix(lineup_design_matrix(matches))
-    design_train <- design[fold_ids != fold, ]
+    response <- scoutR:::pridge_response(matches, response_name)
+    design_train <- design[!in_test, ]
+    design_test  <- design[in_test, ]
+    response_train <- response[!in_test]
+    response_test  <- response[in_test]
     # drop priors for registered teams that never played, matching by team
     priors <- priors[as.character(scoutR:::id2int(colnames(design)))]
-    design_test <- design[fold_ids == fold, ]
 
     # select lambda via LOOCV on the training fold
     # use n_cores = 1 to avoid nested parallelization
@@ -67,8 +69,7 @@ cv_fold <- function(fold, fold_ids, matches, priors, score_type){
 
     # Fit OPR on training fold and evaluate on test fold
     opr_fit <- fit_lineup_lm(
-        train, list(red  = train[[paste0("red_",  score_type)]],
-                    blue = train[[paste0("blue_", score_type)]])
+        train, split(response_train, rep(c("blue", "red"), each = nrow(train)))
     )
 
     opr_mse <- coefs_mse(design_test, response_test, coef(opr_fit))
@@ -86,7 +87,7 @@ cv_fold <- function(fold, fold_ids, matches, priors, score_type){
 
 # Compute Pridge improvement % over OPR in terms of MSE
 # Now uses pre-loaded event data instead of API calls
-pridge_opr_comparison <- function(event_key, event_data_entry, score_type){
+pridge_opr_comparison <- function(event_key, event_data_entry, response_name){
     # Setting seed here so it takes hold inside the parallelized runs
     set.seed(449)
 
@@ -112,7 +113,7 @@ pridge_opr_comparison <- function(event_key, event_data_entry, score_type){
     k <- 4
     fold_ids <- sample(rep(1:k, length.out = nrow(matches)))
 
-    fold_results <- lapply(1:k, cv_fold, fold_ids, matches, priors, score_type)
+    fold_results <- lapply(1:k, cv_fold, fold_ids, matches, priors, response_name)
 
     # Aggregate metrics (MSE + Accuracy) across folds
     pridge_mse <- mean(sapply(fold_results, function(x) x$pridge_mse))
@@ -124,21 +125,6 @@ pridge_opr_comparison <- function(event_key, event_data_entry, score_type){
     pct_imp <- ((opr_mse - pridge_mse) / opr_mse) * 100
     return(data.frame(pct_imp, pridge_mse, opr_mse,
                       lambda_opt, pridge_acc, opr_acc))
-}
-
-#' Load year data from file
-#' @param year Integer year
-#' @return year_data list or NULL if file doesn't exist
-load_year_data <- function(year) {
-    filename <- file.path(data_dir, paste0("year_", year, ".rda"))
-
-    if (!file.exists(filename)) {
-        stop("No data file found for year ", year,
-             ". Run pull_data.R first.")
-    }
-
-    load(filename)  # Loads 'year_data' object
-    return(year_data)
 }
 
 ##############
@@ -154,37 +140,10 @@ cat("Loading cached data from:", data_dir, "\n")
 cat("Years to process:", paste(years, collapse = ", "), "\n")
 cat("=====================================\n\n")
 
-# Load all year data
-all_year_data <- list()
-for (year in years) {
-    cat("Loading data for year", year, "...")
-    year_data <- load_year_data(year)
-    all_year_data[[as.character(year)]] <- year_data
-    cat(" Done\n")
-}
-
-# Build event_keys list and event_data lookup
-event_keys <- c()
-event_data_lookup <- list()
-
-for (year in years) {
-    year_data <- all_year_data[[as.character(year)]]
-    year_event_keys <- names(year_data$event_data)
-    event_keys <- c(event_keys, year_event_keys)
-
-    # Add to lookup
-    for (key in year_event_keys) {
-        entry <- year_data$event_data[[key]]
-        entry$matches <- add_no_foul_scores(entry$matches)
-        event_data_lookup[[key]] <- entry
-    }
-}
-
-# Build qualifier_events metadata for final output
-qualifier_events <- lapply(years, function(year) {
-    all_year_data[[as.character(year)]]$events_metadata
-}) |>
-    dplyr::bind_rows()
+events <- load_events(years, data_dir)
+event_keys <- events$event_keys
+event_data_lookup <- events$event_data_lookup
+qualifier_events <- events$qualifier_events
 
 cat("\nTotal events to process:", length(event_keys), "\n")
 cat("Starting analysis...\n\n")
@@ -207,7 +166,7 @@ results_list <- foreach(
     tryCatch(
         {
             event_data_entry <- event_data_lookup[[key]]
-            pridge_opr_comparison(key, event_data_entry, score_type)
+            pridge_opr_comparison(key, event_data_entry, response_name)
         },
         error = function(e){
             data.frame(pct_imp = NA, pridge_mse = NA, opr_mse = NA,
@@ -228,12 +187,12 @@ result <- results_list |>
            lambda_opt, opr_mse, everything())
 
 # Save results
-output_file <- results_path("opr", score_type, years)
+output_file <- results_path("opr", response_name, years)
 if (!dir.exists(dirname(output_file))) {
     dir.create(dirname(output_file), recursive = TRUE)
 }
 
-save(result, execution_time, n_cores, score_type, file = output_file)
+save(result, execution_time, n_cores, response_name, file = output_file)
 
 cat("\n=====================================\n")
 cat("COMPLETE\n")
