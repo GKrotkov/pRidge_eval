@@ -1,17 +1,13 @@
-# Visualizing bootstrap CIs
-rm(list = ls())
+# Table and forest plot of the bootstrap CIs from 2_bootstrap_cis.R
 
 library(tidyverse)
 library(gt)
 library(forestplot)
+source("shared/data.R")
 
-# Configuration
-response_name <- "unpenalized"   # "score" for official (penalized) scores
-stopifnot(response_name %in% c("unpenalized", "score"))
-score_label <- if (response_name == "score") "official score" else "unpenalized score"
-
+score_label <- paste(RESPONSE, "score")
 blair_red <- "#a7000a"
-load(paste0("data/bootstrap_results_", response_name, ".rda"))
+load(sprintf("data/bootstrap_results_%s.rda", RESPONSE))
 
 ###############
 #### Table ####
@@ -46,7 +42,7 @@ bounds_gt <- gt(bounds_tbl) |>
         locations = list(cells_column_labels())
     )
 
-gtsave(bounds_gt, paste0("output/bootstrap_cis_", response_name, ".png"))
+gtsave(bounds_gt, sprintf("output/bootstrap_cis_%s.png", RESPONSE))
 
 #####################
 #### Forest Plot ####

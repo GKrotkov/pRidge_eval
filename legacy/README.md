@@ -1,31 +1,61 @@
 # Legacy code
 
 Earlier versions of the evaluation pipelines, kept for transparency and
-traceability. The current pipelines live in `R/`.
+traceability. The current pipelines are in the top-level folders (see the
+main README).
 
 Run every script from the repository root (paths such as `data/raw/` are
 relative to it).
 
-## `cached_penalized/`
+## `cached_penalized/`: the published paper
 
-The cached-data pipelines as they stood at commit `593e820` (2026-10-04), the
-last version before the response changed from total score to unpenalized
-score. Files are verbatim copies from that commit.
+The pipelines behind the published paper, as they stood at commit `593e820`
+(2026-10-04). They are verbatim copies from that commit and byte-identical to
+the `R/` folder of the manuscript repository (`GKrotkov/pridge_jsdss`). The one
+addition is `2_adaptive_pridge_comparison.R`, which is not in the paper.
 
 - Response: official alliance score, **including** foul points
   (`blue_score` / `red_score`).
-- Input: the cached years in `data/raw/`, written by `R/1_pull_data.R`
-  (unchanged since this version, so it is not duplicated here).
+- Input: `data/raw/`, built by `1_pull_data.R`. The raw files are
+  byte-identical to the manuscript repository's.
 - Output: file names carry no response label, e.g.
-  `data/pridge_vs_opr/pct_imp_2016_to_2026.rda` and
-  `output/pridge_vs_opr_byyear.png`. They do not collide with the current
-  pipelines' `..._unpenalized...` files.
-- Run order: the `2_*` comparisons first, then `3_`, `4_bootstrap_cis.R`,
-  `4_bootstrap_ci_viz.R`, `5_`, which read the comparison results.
-- `2_adaptive_pridge_comparison.R` has `years <- 2026` hardcoded for testing.
+  `data/pridge_vs_opr/pct_imp_2016_to_2026.rda`.
 
-The current pipelines can also produce total-score results by setting
-`response_name <- "score"`.
+### Replicating the paper
+
+All of the paper's results come from three files, plus `data/raw/year_2025.rda`
+for its lambda cross-validation example:
+
+| The paper loads | Here, the identical file is |
+|---|---|
+| `data/pridge_vs_opr/pct_imp_2016_to_2026.rda` | `data/pridge_vs_opr/pct_imp_score_2016_to_2026.rda` |
+| `data/pridge_vs_epa/pct_imp_2016_to_2026.rda` | `data/pridge_vs_epa/pct_imp_score_2016_to_2026.rda` |
+| `data/bootstrap_results.rda` | `data/bootstrap_results_score.rda` |
+
+The files were renamed with a `score` label in commit `83c2c0a`. To rebuild
+them from `data/raw/`, run these from the repository root:
+
+```bash
+Rscript legacy/cached_penalized/2_pridge_opr_comparison.R  # hours
+Rscript legacy/cached_penalized/2_pridge_epa_comparison.R  # hours
+Rscript legacy/cached_penalized/4_bootstrap_cis.R
+```
+
+They write the paper's file names, so their output can be compared directly
+with the `score` files. On 2026-11-28, the OPR and EPA functions were run on
+four events, and their results were identical to the paper's files.
+
+- **The bootstrap is only reproducible up to Monte Carlo noise.** The overall
+  intervals come from `set.seed(449)` and reproduce exactly. The per-year
+  intervals use one random-number stream per core, so on a machine with a
+  different core count they can differ in the last reported digit.
+- **Do not re-run `1_pull_data.R` or `pull_data/pull_data.R`.** They re-fetch
+  from the APIs and overwrite any year cached more than a week ago, which would
+  replace the paper's inputs. The originals stay in git history.
+- **To remake the figures without re-running:** the `3_`, `4_bootstrap_ci_viz.R`
+  and `5_` scripts load the unlabeled names. Copy the three `score` files to
+  those names first.
+- `2_adaptive_pridge_comparison.R` has `years <- 2026` hardcoded for testing.
 
 ## `live_api/`
 

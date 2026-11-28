@@ -49,3 +49,6 @@ po/*~
 
 # RStudio Connect folder
 rsconnect/
+
+# Default plot device output from Rscript
+Rplots.pdf
